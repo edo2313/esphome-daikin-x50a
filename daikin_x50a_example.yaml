@@ -1,0 +1,92 @@
+esphome:
+  name: daikin-x50a
+  friendly_name: "Daikin X50A"
+
+# ESP32-C3. For an ESP32-S3 use:
+#   esp32:
+#     board: esp32-s3-devkitc-1
+# and move the UART pins (e.g. tx_pin: GPIO17, rx_pin: GPIO18).
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Daikin-X50A-Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+logger:
+  level: DEBUG   # lower to INFO once everything works
+  # Log goes to USB (USB_SERIAL_JTAG), leaving the hardware UART free for X50A.
+  hardware_uart: USB_SERIAL_JTAG
+  # At DEBUG level every TX/RX frame is logged in hex: use it to verify the
+  # mode and fan mapping (bytes 1 and 6 of the 0xCA reply payload).
+
+# ── X50A / X35A wiring ────────────────────────────────────────────────────────
+# ⚠ Switch off the unit's mains power before opening the electrical box.
+# • Use a WHITE X50A port only: on some FBQ/FDYQ boards the blue X50A is inactive.
+# • X50A = data (TX/RX/GND), X35A = power. Check pinout and voltages with a
+#   multimeter against the Faikout wiki ("Type C" / "Type F" cable) before
+#   connecting the ESP.
+# • Power the ESP from X35A through a buck converter down to 5 V (or 3.3 V).
+# • Check the unit's TX/RX logic level: if it runs at 5 V you need a level
+#   shifter, ESP32 GPIOs are 3.3 V only.
+#
+# X50A: 9600 baud, 8 data bits, even parity, 1 stop bit. Request/response, the ESP is master.
+uart:
+  id: x50a_uart
+  tx_pin: GPIO4        # ← to the unit's RX
+  rx_pin: GPIO5        # ← from the unit's TX
+  baud_rate: 9600
+  parity: EVEN
+  stop_bits: 1
+  data_bits: 8
+  rx_buffer_size: 256
+
+external_components:
+  - source: github://edo2313/esphome-daikin-x50a@main
+    components: [daikin_x50a]
+
+climate:
+  - platform: daikin_x50a
+    name: "Daikin"
+    uart_id: x50a_uart
+    update_interval: 5s
+    read_only: true      # first test: read only. Set to false to control the unit.
+    inlet_temperature:
+      name: "Return air temperature"
+    room_temperature:
+      name: "Room temperature"
+    liquid_temperature:
+      name: "Liquid line temperature"
+    fan_rpm:
+      name: "Fan speed"
+    model:
+      name: "Unit model"
+    # visual:
+    #   min_temperature: 16
+    #   max_temperature: 32
+    #   temperature_step: 0.5
+
+# ── Optional diagnostics ─────────────────────────────────────────────────────
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+button:
+  - platform: restart
+    name: "Restart"

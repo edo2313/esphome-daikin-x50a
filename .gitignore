@@ -1,0 +1,8 @@
+# ESPHome build output and local secrets
+.esphome/
+secrets.yaml
+
+# Local tooling
+.claude/
+__pycache__/
+*.pyc
