@@ -4,6 +4,7 @@
 #include "daikin_x50a.h"
 #include "esphome/core/log.h"
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -11,6 +12,19 @@ namespace esphome {
 namespace daikin_x50a {
 
 static const char *const TAG = "daikin_x50a";
+
+// ── Frame hex dump ────────────────────────────────────────────────────────────
+// Local helper: ESPHome's format_hex_pretty() changed signature in 2026.x, so we
+// don't depend on it. Output looks like "06.CA.17.01.00 ...".
+static constexpr size_t HEX_BUF_LEN = 3 * 128 + 1;  // 3 chars per byte of a max-size frame
+
+static const char *to_hex(const uint8_t *data, size_t len, char *out, size_t out_size) {
+  size_t pos = 0;
+  out[0] = '\0';
+  for (size_t i = 0; i < len && pos + 4 <= out_size; i++)
+    pos += snprintf(out + pos, out_size - pos, i ? ".%02X" : "%02X", data[i]);
+  return out;
+}
 
 // ── Mode / fan mapping ────────────────────────────────────────────────────────
 static climate::ClimateMode to_climate_mode(uint8_t mode) {
@@ -126,10 +140,11 @@ void DaikinX50AClimate::start_cycle_() {
 }
 
 void DaikinX50AClimate::abort_cycle_(const char *reason) {
-  if (online_ || initialized_)
+  if (online_ || initialized_) {
     ESP_LOGW(TAG, "Link lost: %s", reason);
-  else
+  } else {
     ESP_LOGD(TAG, "No link: %s", reason);
+  }
   online_ = false;
   initialized_ = false;
   cycle_active_ = false;
@@ -155,7 +170,8 @@ void DaikinX50AClimate::loop() {
     if (rx_len_ >= 3) {
       uint8_t expected = rx_buf_[2];
       if (expected < X50A_MIN_LEN || expected > MAX_FRAME_LEN) {
-        ESP_LOGW(TAG, "Bad length byte %u: %s", expected, format_hex_pretty(rx_buf_, rx_len_).c_str());
+        char hex[HEX_BUF_LEN];
+        ESP_LOGW(TAG, "Bad length byte %u: %s", expected, to_hex(rx_buf_, rx_len_, hex, sizeof(hex)));
         abort_cycle_("bad frame length");
         return;
       }
@@ -168,9 +184,11 @@ void DaikinX50AClimate::loop() {
   }
 
   if (millis() - sent_ms_ > REPLY_TIMEOUT_MS) {
-    if (rx_len_)
+    if (rx_len_) {
+      char hex[HEX_BUF_LEN];
       ESP_LOGW(TAG, "Partial reply to 0x%02X: %s", queue_[queue_pos_ - 1],
-               format_hex_pretty(rx_buf_, rx_len_).c_str());
+               to_hex(rx_buf_, rx_len_, hex, sizeof(hex)));
+    }
     abort_cycle_("reply timeout");
   }
 }
@@ -239,7 +257,8 @@ void DaikinX50AClimate::send_frame_(uint8_t cmd, const uint8_t *payload, uint8_t
   while (this->available())
     this->read_byte(&junk);
 
-  ESP_LOGD(TAG, "TX %s", format_hex_pretty(buf, total).c_str());
+  char hex[HEX_BUF_LEN];
+  ESP_LOGD(TAG, "TX %s", to_hex(buf, total, hex, sizeof(hex)));
   this->write_array(buf, total);
   rx_len_ = 0;
   waiting_ = true;
@@ -249,7 +268,8 @@ void DaikinX50AClimate::send_frame_(uint8_t cmd, const uint8_t *payload, uint8_t
 void DaikinX50AClimate::handle_frame_() {
   const uint8_t cmd = queue_[queue_pos_ - 1];
   const uint8_t len = rx_len_;
-  ESP_LOGD(TAG, "RX %s", format_hex_pretty(rx_buf_, len).c_str());
+  char hex[HEX_BUF_LEN];
+  ESP_LOGD(TAG, "RX %s", to_hex(rx_buf_, len, hex, sizeof(hex)));
 
   uint8_t sum = 0;
   for (uint8_t i = 0; i < len; i++)
@@ -265,15 +285,16 @@ void DaikinX50AClimate::handle_frame_() {
   }
   if (rx_buf_[4] == 0x00) {
     // Our own frame came back: TX and RX are shorted, or the unit is not driving the line.
-    if (!loopback_)
+    if (!loopback_) {
       ESP_LOGE(TAG, "Loopback detected: received our own frame, check wiring");
+    }
     loopback_ = true;
     abort_cycle_("loopback");
     return;
   }
   loopback_ = false;
   if (rx_buf_[1] == X50A_CMD_FAULT) {
-    ESP_LOGW(TAG, "Unit reported fault in reply to 0x%02X: %s", cmd, format_hex_pretty(rx_buf_, len).c_str());
+    ESP_LOGW(TAG, "Unit reported fault in reply to 0x%02X: %s", cmd, to_hex(rx_buf_, len, hex, sizeof(hex)));
     return;  // carry on with the cycle, like Faikout
   }
   if (rx_buf_[1] != cmd) {
@@ -282,8 +303,9 @@ void DaikinX50AClimate::handle_frame_() {
     return;
   }
 
-  if (!online_)
+  if (!online_) {
     ESP_LOGI(TAG, "Link up");
+  }
   online_ = true;
 
   const uint8_t *p = rx_buf_ + X50A_HDR_LEN;

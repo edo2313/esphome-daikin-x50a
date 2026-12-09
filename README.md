@@ -29,7 +29,7 @@ Any ESP32 with a free hardware UART works (ESP32, S3, C3). On S3/C3, send the lo
 
 ```yaml
 external_components:
-  - source: github://edo2313/esphome-daikin-x50a@main
+  - source: github://edo2313/esphome-daikin-x50a@v1.0.1
     components: [daikin_x50a]
 
 uart:
@@ -48,7 +48,7 @@ climate:
     uart_id: x50a_uart
 ```
 
-Pin `@main` to a release tag (e.g. `@v1.0.0`) for stable builds. A complete configuration is in [`daikin_x50a_example.yaml`](daikin_x50a_example.yaml).
+Use `@main` instead of a tag to follow the latest, untested changes. A complete configuration is in [`daikin_x50a_example.yaml`](daikin_x50a_example.yaml).
 
 ## Configuration
 
